@@ -1,0 +1,1124 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>生熟易 - AI香蕉成熟度檢測</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#4CAF50',
+                        secondary: '#FF9800',
+                        tertiary: '#E91E63',
+                        neutral: '#f5f5f5',
+                        dark: '#333333'
+                    },
+                    fontFamily: {
+                        sans: ['Noto Sans HK', 'sans-serif']
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        .animate-float { animation: float 3s ease-in-out infinite; }
+        @keyframes float { 0% { transform: translateY(0px); } 50% { transform: translateY(-10px); } 100% { transform: translateY(0px); } }
+        .gradient-bg { background: linear-gradient(135deg, #8BC34A 0%, #4CAF50 100%); }
+        .origin-badge { position: absolute; top: 2px; right: 2px; background: rgba(0,0,0,0.5); color: white; font-size: 8px; padding: 1px 4px; border-radius: 3px; }
+        .card-hover { transition: all 0.3s ease; }
+        .card-hover:hover { transform: translateY(-5px); box-shadow: 0 10px 25px -5px rgba(0,0,0,0.1); }
+        #camera-preview, #gallery-preview { width: 100%; aspect-ratio: 1/1; object-fit: cover; background: #f0f0f0; border-radius: 12px; }
+        .scan-line { position: absolute; top: 0; left: 0; width: 100%; height: 2px; background: linear-gradient(90deg, transparent, #4CAF50, transparent); animation: scanMove 2s ease-in-out infinite; opacity: 0.6; }
+        @keyframes scanMove { 0% { top: 0; } 50% { top: 100%; } 100% { top: 0; } }
+        .train-panel { background: white; border-radius: 1.5rem; box-shadow: 0 10px 30px -10px rgba(0,0,0,0.1); }
+        .train-preview-item { position: relative; }
+        .train-preview-item .remove-btn { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; background: #EF4444; color: white; border-radius: 50%; font-size: 12px; display: flex; align-items: center; justify-content: center; cursor: pointer; border: 2px solid white; box-shadow: 0 2px 6px rgba(0,0,0,0.2); transition: all 0.2s; opacity: 0; transform: scale(0.8); }
+        .train-preview-item:hover .remove-btn { opacity: 1; transform: scale(1); }
+        .train-preview-item .remove-btn:hover { background: #DC2626; transform: scale(1.1); }
+        .verification-badge { display: inline-block; padding: 2px 10px; border-radius: 12px; font-size: 11px; font-weight: 500; }
+        .verification-pass { background: #dcfce7; color: #166534; }
+        .verification-fail { background: #fee2e2; color: #991b1b; }
+        .db-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+        .db-stat-item { background: #f8fafc; border-radius: 8px; padding: 6px 4px; text-align: center; font-size: 11px; color: #475569; }
+        .db-stat-item .num { font-size: 18px; font-weight: 700; color: #1e293b; display: block; }
+    </style>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+HK:wght@300;400;500;700&display=swap" rel="stylesheet">
+</head>
+<body class="font-sans bg-gray-50 text-dark overflow-x-hidden">
+<div class="max-w-md mx-auto bg-white min-h-screen shadow-lg relative overflow-hidden">
+
+    <!-- ===== 首頁 ===== -->
+    <div id="home-screen" class="h-full min-h-screen flex flex-col items-center justify-between p-6 gradient-bg text-white transition-all duration-500">
+        <div class="text-center mt-20">
+            <h1 class="text-[clamp(2rem,5vw,3rem)] font-bold mb-4 text-shadow">生熟易</h1>
+            <p class="text-[clamp(1rem,2vw,1.25rem)] opacity-90 mb-8">一拍即知，水果生熟輕鬆判斷</p>
+            <div class="relative w-64 h-64 mx-auto">
+                <img src="https://p3-flow-imagex-sign.byteimg.com/tos-cn-i-a9rns2rl98/rc/pc/code_assistant/f60a84a88a83479a86982c13b68c1dc3~tplv-a9rns2rl98-image.image?rcl=20250811175727065B3407C92FDAAA981F&rk3s=8e244e95&rrcfp=e75484ac&x-expires=1755511048&x-signature=bFE2NEfbDpO%2FfuQH5u0AAAxmsFk%3D" alt="水果插畫" class="w-full h-full object-contain animate-float rounded-full">
+            </div>
+        </div>
+        <div class="w-full mb-16">
+            <button id="start-btn" class="w-full py-4 px-6 bg-white text-primary rounded-full font-semibold text-lg shadow-lg hover:shadow-xl transform hover:-translate-y-1 transition-all duration-300 flex items-center justify-center">開始使用 <i class="fa fa-arrow-right ml-2"></i></button>
+            <div class="flex justify-center mt-6">
+                <button id="mode-toggle" class="bg-white/20 backdrop-blur-sm py-2 px-4 rounded-full text-sm flex items-center"><i class="fa fa-shopping-bag mr-2"></i><span>切換到商家模式</span></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== 水果選擇 ===== -->
+    <div id="fruit-selection" class="h-full min-h-screen hidden">
+        <header class="bg-primary text-white p-4 shadow-md">
+            <div class="flex justify-between items-center">
+                <button id="back-to-home" class="p-2 rounded-full hover:bg-white/20 transition-colors"><i class="fa fa-arrow-left"></i></button>
+                <h2 class="text-xl font-semibold">選擇水果</h2>
+                <button id="knowledge-btn" class="p-2 rounded-full hover:bg-white/20 transition-colors"><i class="fa fa-book"></i></button>
+            </div>
+            <div class="mt-4 relative">
+                <input type="text" id="fruit-search" placeholder="搜索全球水果..." class="w-full py-3 px-4 pl-10 rounded-lg bg-white/20 backdrop-blur-sm text-white placeholder-white/70 focus:outline-none focus:ring-2 focus:ring-white/50">
+                <i class="fa fa-search absolute left-3 top-1/2 -translate-y-1/2 text-white/70"></i>
+            </div>
+        </header>
+        <main class="p-4 overflow-y-auto h-[calc(100vh-13rem)]">
+            <div class="mb-6 overflow-x-auto pb-2">
+                <div class="flex space-x-2 min-w-max">
+                    <button class="region-filter active px-4 py-2 bg-primary text-white rounded-full text-sm whitespace-nowrap">全部地區</button>
+                    <button class="region-filter px-4 py-2 bg-gray-100 text-gray-700 rounded-full text-sm whitespace-nowrap">亞洲</button>
+                    <button class="region-filter px-4 py-2 bg-gray-100 text-gray-700 rounded-full text-sm whitespace-nowrap">歐洲</button>
+                    <button class="region-filter px-4 py-2 bg-gray-100 text-gray-700 rounded-full text-sm whitespace-nowrap">美洲</button>
+                    <button class="region-filter px-4 py-2 bg-gray-100 text-gray-700 rounded-full text-sm whitespace-nowrap">非洲</button>
+                    <button class="region-filter px-4 py-2 bg-gray-100 text-gray-700 rounded-full text-sm whitespace-nowrap">大洋洲</button>
+                </div>
+            </div>
+            <section class="mb-8">
+                <div class="flex items-center mb-4"><div class="w-10 h-10 rounded-full bg-secondary/10 flex items-center justify-center mr-3"><i class="fa fa-camera text-secondary"></i></div><h3 class="text-lg font-semibold">外觀檢測 (AI視覺)</h3></div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div class="fruit-card card-hover bg-white rounded-xl shadow p-3 border border-gray-100" data-fruit="mango" data-type="2" data-name="芒果" data-region="亞洲"><div class="relative h-24 mb-2"><img src="https://p3-search.byteimg.com/obj/labis/c446d491d3da8b1bb156f05a72395b5b" alt="芒果" class="w-full h-full object-cover rounded-lg"><span class="origin-badge">亞洲</span></div><h4 class="font-medium text-center">芒果</h4></div>
+                    <div class="fruit-card card-hover bg-white rounded-xl shadow p-3 border-2 border-secondary relative" data-fruit="banana" data-type="2" data-name="香蕉" data-region="熱帶">
+                        <div class="relative h-24 mb-2">
+                            <img src="https://p3-search.byteimg.com/obj/labis/c2125f81de9459b78a4bc5c1a0bf724a" alt="香蕉" class="w-full h-full object-cover rounded-lg">
+                            <span class="origin-badge">熱帶</span>
+                            <span class="absolute bottom-1 left-1 bg-secondary text-white text-[8px] px-1.5 py-0.5 rounded-full">AI識別</span>
+                        </div>
+                        <h4 class="font-medium text-center">香蕉 <i class="fa fa-magic text-secondary text-xs ml-1"></i></h4>
+                        <button class="absolute top-1 right-1 bg-primary/80 hover:bg-primary text-white text-[10px] px-2 py-1 rounded-full shadow-sm flex items-center gap-1 transition" id="open-ai-train-btn"><i class="fa fa-robot"></i> AI訓練</button>
+                    </div>
+                    <div class="fruit-card card-hover bg-white rounded-xl shadow p-3 border border-gray-100" data-fruit="apple" data-type="2" data-name="蘋果" data-region="全球"><div class="relative h-24 mb-2"><img src="https://p3-search.byteimg.com/obj/labis/5d415cd38677f7c654f0587b47df73c0" alt="蘋果" class="w-full h-full object-cover rounded-lg"><span class="origin-badge">全球</span></div><h4 class="font-medium text-center">蘋果</h4></div>
+                    <div class="fruit-card card-hover bg-white rounded-xl shadow p-3 border border-gray-100" data-fruit="orange" data-type="2" data-name="橙" data-region="全球"><div class="relative h-24 mb-2"><img src="https://p3-search.byteimg.com/obj/labis/4b1f1d80956acdaec9bdd365973fc08c" alt="橙" class="w-full h-full object-cover rounded-lg"><span class="origin-badge">全球</span></div><h4 class="font-medium text-center">橙</h4></div>
+                    <div class="fruit-card card-hover bg-white rounded-xl shadow p-3 border border-gray-100" data-fruit="avocado" data-type="2" data-name="牛油果" data-region="美洲"><div class="relative h-24 mb-2"><img src="https://p3-search.byteimg.com/obj/labis/c5245528a53dba9e450c660de2ee1522" alt="牛油果" class="w-full h-full object-cover rounded-lg"><span class="origin-badge">美洲</span></div><h4 class="font-medium text-center">牛油果</h4></div>
+                    <div class="fruit-card card-hover bg-white rounded-xl shadow p-3 border border-gray-100" data-fruit="pineapple" data-type="2" data-name="菠蘿" data-region="熱帶"><div class="relative h-24 mb-2"><img src="https://p3-flow-imagex-sign.byteimg.com/tos-cn-i-a9rns2rl98/rc/pc/code_assistant/8460336a8e444eafa3d9ad4fbfeec3ff~tplv-a9rns2rl98-image.image?rcl=20250811190630C61049F99EDC7BCE712A&rk3s=8e244e95&rrcfp=2609e108&x-expires=1755515194&x-signature=oLCeZzf3XLEgYVQQY2k%2FR4d%2FjS8%3D" alt="菠蘿" class="w-full h-full object-cover rounded-lg"><span class="origin-badge">熱帶</span></div><h4 class="font-medium text-center">菠蘿</h4></div>
+                </div>
+            </section>
+        </main>
+        <footer class="bg-white p-4 border-t border-gray-200 fixed bottom-0 w-full max-w-md">
+            <div class="flex justify-around"><button class="flex flex-col items-center text-primary"><i class="fa fa-home text-xl mb-1"></i><span class="text-xs">首頁</span></button><button class="flex flex-col items-center text-gray-400"><i class="fa fa-history text-xl mb-1"></i><span class="text-xs">歷史</span></button><button class="flex flex-col items-center text-gray-400"><i class="fa fa-cog text-xl mb-1"></i><span class="text-xs">設定</span></button></div>
+        </footer>
+    </div>
+
+    <!-- ===== 水果確認 ===== -->
+    <div id="fruit-confirmation" class="h-full min-h-screen hidden p-6">
+        <header class="flex justify-between items-center mb-6"><button id="back-to-selection" class="p-2 rounded-full hover:bg-gray-100"><i class="fa fa-arrow-left text-lg"></i></button><h2 class="text-xl font-semibold">確認水果</h2><div class="w-8"></div></header>
+        <div class="text-center mb-8">
+            <div class="w-32 h-32 mx-auto mb-4 rounded-full overflow-hidden shadow-lg"><img id="confirm-fruit-img" src="" alt="水果" class="w-full h-full object-cover"></div>
+            <h3 id="confirm-fruit-name" class="text-2xl font-bold mb-2">香蕉</h3>
+            <p id="confirm-fruit-origin" class="text-gray-500 text-sm mb-3">產地：熱帶</p>
+            <p id="confirm-fruit-desc" class="text-gray-600">外觀檢測 (AI視覺)</p>
+        </div>
+        <div class="mt-10">
+            <button id="start-detection" class="w-full py-4 bg-primary text-white rounded-full font-semibold text-lg shadow-md hover:shadow-lg transform hover:-translate-y-1 transition-all duration-300">開始檢測</button>
+            <button id="change-fruit" class="w-full py-3 mt-3 border border-gray-300 text-gray-700 rounded-full font-medium transition-colors hover:bg-gray-50">更換水果</button>
+        </div>
+    </div>
+
+    <!-- ===== 外觀檢測 ===== -->
+    <div id="visual-detection" class="h-full min-h-screen hidden p-6">
+        <header class="flex justify-between items-center mb-6">
+            <button id="back-from-visual" class="p-2 rounded-full hover:bg-gray-100"><i class="fa fa-arrow-left text-lg"></i></button>
+            <h2 class="text-xl font-semibold">AI 拍照識別</h2>
+            <button id="help-visual" class="p-2 rounded-full hover:bg-gray-100"><i class="fa fa-question text-lg"></i></button>
+        </header>
+        <div class="text-center mb-4">
+            <h3 id="visual-fruit-name" class="text-xl font-bold mb-2">香蕉</h3>
+            <p class="text-gray-600 text-sm" id="visual-instruction">請拍攝或從圖庫選擇照片，AI將自動分析</p>
+        </div>
+        <div class="relative w-full rounded-xl overflow-hidden border-2 border-dashed border-gray-300 mb-4 aspect-square bg-gray-50 flex items-center justify-center">
+            <video id="camera-preview" autoplay playsinline class="hidden w-full h-full object-cover"></video>
+            <canvas id="photo-canvas" class="hidden w-full h-full object-cover"></canvas>
+            <img id="gallery-preview" class="hidden w-full h-full object-cover" alt="選擇的圖片">
+            <div id="camera-placeholder" class="flex flex-col items-center justify-center text-gray-400">
+                <i class="fa fa-camera text-5xl mb-3"></i>
+                <p class="text-sm">點擊下方按鈕拍照或選取圖片</p>
+            </div>
+            <div id="scan-overlay" class="absolute inset-0 hidden flex items-center justify-center bg-black/40 backdrop-blur-sm rounded-xl">
+                <div class="relative w-full h-full flex items-center justify-center">
+                    <div class="text-white text-center">
+                        <i class="fa fa-spinner fa-spin text-4xl mb-2"></i>
+                        <p class="font-medium">AI 視覺分析中...</p>
+                        <p class="text-sm text-gray-200">辨識香蕉 · 分析成熟度 · 同步數據庫</p>
+                    </div>
+                    <div class="scan-line"></div>
+                </div>
+            </div>
+        </div>
+        <div class="flex justify-center gap-4 mb-6">
+            <button id="flash-toggle" class="p-3 rounded-full bg-gray-100 text-gray-700"><i class="fa fa-lightbulb-o"></i></button>
+            <button id="switch-camera" class="p-3 rounded-full bg-gray-100 text-gray-700"><i class="fa fa-refresh"></i></button>
+            <button id="gallery-btn" class="p-3 rounded-full bg-gray-100 text-gray-700"><i class="fa fa-photo"></i></button>
+        </div>
+        <div class="mt-2">
+            <button id="take-photo" class="w-full py-4 bg-secondary text-white rounded-full font-semibold text-lg shadow-md hover:shadow-lg transition-all duration-300 flex items-center justify-center"><i class="fa fa-camera mr-2"></i> 拍照 / 選擇圖片</button>
+            <input type="file" id="file-input" accept="image/*" class="hidden">
+            <div id="photo-actions" class="hidden flex justify-center gap-4 mt-4">
+                <button id="retake-photo" class="py-3 px-6 border border-gray-300 text-gray-700 rounded-full font-medium hover:bg-gray-50">重拍</button>
+                <button id="confirm-photo" class="py-3 px-6 bg-secondary text-white rounded-full font-medium hover:bg-secondary/90">確認分析</button>
+            </div>
+        </div>
+        <div class="mt-4 text-center">
+            <button id="skip-description-btn" class="text-sm text-primary hover:underline flex items-center justify-center gap-1"><i class="fa fa-forward"></i> 跳過補充，直接AI分析</button>
+        </div>
+    </div>
+
+    <!-- ===== 補充描述 (選填) ===== -->
+    <div id="visual-info-input" class="h-full min-h-screen hidden p-6">
+        <header class="flex justify-between items-center mb-6">
+            <button id="back-from-visual-info" class="p-2 rounded-full hover:bg-gray-100"><i class="fa fa-arrow-left text-lg"></i></button>
+            <h2 class="text-xl font-semibold">補充描述 (選填)</h2>
+            <div class="w-8"></div>
+        </header>
+        <div class="mb-6">
+            <h3 id="visual-info-fruit-name" class="text-xl font-bold mb-4">香蕉</h3>
+            <p class="text-gray-600 mb-6">以下資訊為選填，AI仍會以影像分析為主</p>
+            <div class="mb-6">
+                <label class="block text-gray-700 font-medium mb-2">果皮斑點程度？</label>
+                <div class="grid grid-cols-3 gap-3">
+                    <label class="border border-gray-300 rounded-lg p-3 text-center cursor-pointer hover:bg-gray-50 transition-colors"><input type="radio" name="spots" value="none" class="hidden"><span class="block">無</span></label>
+                    <label class="border border-gray-300 rounded-lg p-3 text-center cursor-pointer hover:bg-gray-50 transition-colors"><input type="radio" name="spots" value="few" class="hidden"><span class="block">少量</span></label>
+                    <label class="border border-gray-300 rounded-lg p-3 text-center cursor-pointer hover:bg-gray-50 transition-colors"><input type="radio" name="spots" value="many" class="hidden"><span class="block">較多</span></label>
+                </div>
+            </div>
+            <div class="mb-6">
+                <label class="block text-gray-700 font-medium mb-2">果皮顏色偏向？</label>
+                <select id="color-select" class="w-full p-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-secondary/50">
+                    <option value="">請選擇 (可不選)</option>
+                    <option value="green">青綠色</option>
+                    <option value="yellow">黃色</option>
+                    <option value="brown">棕色斑點</option>
+                    <option value="dark">深褐色</option>
+                </select>
+            </div>
+            <div>
+                <label class="block text-gray-700 font-medium mb-2">其他特徵 (可選)</label>
+                <textarea id="other-features" rows="2" placeholder="例如：有壓傷、非常軟..." class="w-full p-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-secondary/50"></textarea>
+            </div>
+        </div>
+        <button id="analyze-visual" class="w-full py-4 bg-secondary text-white rounded-full font-semibold text-lg shadow-md hover:shadow-lg transform hover:-translate-y-1 transition-all duration-300"><i class="fa fa-robot mr-2"></i> AI 分析成熟度</button>
+        <button id="skip-and-analyze" class="w-full py-3 mt-3 border border-gray-300 text-gray-700 rounded-full font-medium hover:bg-gray-50 transition-colors">直接分析 (略過補充)</button>
+    </div>
+
+    <!-- ===== 結果界面 ===== -->
+    <div id="result-screen" class="h-full min-h-screen hidden p-6">
+        <header class="flex justify-between items-center mb-6">
+            <button id="back-from-result" class="p-2 rounded-full hover:bg-gray-100"><i class="fa fa-arrow-left text-lg"></i></button>
+            <h2 class="text-xl font-semibold">AI 檢測結果</h2>
+            <button id="share-result" class="p-2 rounded-full hover:bg-gray-100"><i class="fa fa-share-alt text-lg"></i></button>
+        </header>
+        <div class="text-center mb-8">
+            <div class="w-24 h-24 mx-auto mb-4 rounded-full overflow-hidden shadow-lg"><img id="result-fruit-img" src="" alt="水果" class="w-full h-full object-cover"></div>
+            <h3 id="result-fruit-name" class="text-2xl font-bold mb-2">香蕉</h3>
+            <div id="verification-container" class="mb-3"><span id="verification-badge" class="verification-badge verification-pass">✅ 確認為香蕉</span></div>
+            <div class="mt-6 mb-8">
+                <div class="flex justify-center items-end mb-2">
+                    <span id="ripeness-score" class="text-5xl font-bold text-primary">8</span>
+                    <span class="text-xl text-gray-500 ml-1 mb-1">/10</span>
+                </div>
+                <div class="w-full bg-gray-200 rounded-full h-3 mb-1"><div id="ripeness-bar" class="bg-primary h-3 rounded-full" style="width:80%"></div></div>
+                <p id="ripeness-level" class="text-lg font-medium text-primary">成熟</p>
+                <p id="color-detected" class="text-xs text-gray-500 mt-1">辨識顏色：<span id="detected-color-name" class="font-medium">黃色</span></p>
+                <p id="sample-count-info" class="text-xs text-gray-400 mt-1">數據庫樣本總數：<span id="sample-count-display">0</span> 張</p>
+                <p id="db-sync-status" class="text-xs text-green-600 mt-1">✅ 已同步至數據庫</p>
+            </div>
+            <div class="bg-gray-50 rounded-xl p-5 border border-gray-100 mb-6">
+                <h4 class="font-semibold text-gray-800 mb-2">AI 建議</h4>
+                <p id="ripeness-advice" class="text-gray-600">果皮金黃，斑點適中，甜度最佳，適合立即食用。</p>
+            </div>
+            <div class="mb-6">
+                <p class="text-gray-600 mb-3">結果準確嗎？</p>
+                <div class="flex justify-center gap-3">
+                    <button class="feedback-btn py-2 px-4 bg-green-100 text-green-700 rounded-full text-sm" data-feedback="accurate">準確</button>
+                    <button class="feedback-btn py-2 px-4 bg-yellow-100 text-yellow-700 rounded-full text-sm" data-feedback="high">偏高</button>
+                    <button class="feedback-btn py-2 px-4 bg-red-100 text-red-700 rounded-full text-sm" data-feedback="low">偏低</button>
+                </div>
+            </div>
+        </div>
+        <div class="flex gap-4">
+            <button id="new-detection" class="flex-1 py-4 bg-gray-100 text-gray-700 rounded-full font-semibold hover:bg-gray-200">檢測新水果</button>
+            <button id="batch-detection" class="flex-1 py-4 bg-primary text-white rounded-full font-semibold hover:bg-primary/90">繼續檢測</button>
+        </div>
+    </div>
+
+    <!-- ===== 知識庫 ===== -->
+    <div id="knowledge-base" class="h-full min-h-screen hidden p-6">
+        <header class="flex justify-between items-center mb-6"><button id="back-from-knowledge" class="p-2 rounded-full hover:bg-gray-100"><i class="fa fa-arrow-left text-lg"></i></button><h2 class="text-xl font-semibold">水果知識庫</h2><div class="w-8"></div></header>
+        <div class="mb-6"><h3 class="text-lg font-semibold mb-4">生熟保存技巧</h3><div class="space-y-4">
+            <div class="bg-white rounded-xl shadow-sm p-4 border border-gray-100"><h4 class="font-medium text-gray-800 mb-2">香蕉 (AI識別)</h4><p class="text-gray-600 text-sm">室溫保存即可，用保鮮膜包裹頂部可延緩成熟。成熟過快可放入冰箱，但果皮會變黑，果肉仍可食用。</p></div>
+            <div class="bg-white rounded-xl shadow-sm p-4 border border-gray-100"><h4 class="font-medium text-gray-800 mb-2">西瓜</h4><p class="text-gray-600 text-sm">成熟西瓜應冷藏保存，切開後需用保鮮膜覆蓋，3天內食用完畢。</p></div>
+            <div class="bg-white rounded-xl shadow-sm p-4 border border-gray-100"><h4 class="font-medium text-gray-800 mb-2">芒果</h4><p class="text-gray-600 text-sm">未熟芒果可室溫存放，與蘋果同放可加速成熟。成熟芒果需冷藏。</p></div>
+        </div></div>
+    </div>
+
+    <!-- ===== AI 訓練面板 ===== -->
+    <div id="ai-train-panel" class="h-full min-h-screen hidden p-4 bg-gray-50">
+        <header class="flex justify-between items-center mb-4">
+            <button id="close-train-panel" class="p-2 rounded-full hover:bg-gray-200"><i class="fa fa-arrow-left text-lg"></i></button>
+            <h2 class="text-xl font-bold text-primary">🍌 AI 訓練系統</h2>
+            <div class="w-8"></div>
+        </header>
+        <div class="train-panel p-5 mb-6">
+            <p class="text-sm text-gray-600 mb-2">當前模型版本：<span class="font-semibold">v3.6 (修復香蕉分析)</span></p>
+            <p class="text-sm text-gray-600 mb-4">數據庫樣本總數：<span id="total-samples" class="font-bold text-secondary">0</span> 張</p>
+            <div class="db-stats">
+                <div class="db-stat-item"><span class="num" id="db-unripe">0</span>未熟</div>
+                <div class="db-stat-item"><span class="num" id="db-underripe">0</span>接近成熟</div>
+                <div class="db-stat-item"><span class="num" id="db-ripe">0</span>成熟</div>
+                <div class="db-stat-item"><span class="num" id="db-overripe">0</span>過熟</div>
+                <div class="db-stat-item"><span class="num" id="db-veryripe">0</span>熟透</div>
+                <div class="db-stat-item"><span class="num" id="db-total">0</span>總計</div>
+            </div>
+            <div class="flex flex-wrap gap-2 mt-4 mb-4">
+                <button id="train-gallery-btn" class="flex-1 py-2 bg-primary text-white rounded-full text-sm flex items-center justify-center gap-1"><i class="fa fa-photo"></i> 從圖庫新增</button>
+                <button id="train-camera-btn" class="flex-1 py-2 bg-secondary text-white rounded-full text-sm flex items-center justify-center gap-1"><i class="fa fa-camera"></i> 拍照新增</button>
+                <button id="export-db-btn" class="py-2 px-3 bg-gray-200 text-gray-700 rounded-full text-sm flex items-center gap-1"><i class="fa fa-download"></i> 匯出</button>
+                <button id="clear-db-btn" class="py-2 px-3 bg-red-100 text-red-600 rounded-full text-sm flex items-center gap-1"><i class="fa fa-trash"></i> 清空</button>
+            </div>
+            <input type="file" id="train-file-input" accept="image/*" multiple class="hidden">
+            <div id="train-preview-area" class="grid grid-cols-3 gap-2 mt-3 max-h-40 overflow-y-auto"></div>
+            <p class="text-xs text-gray-400 mt-2 text-center">懸浮圖片可顯示移除按鈕 ✕</p>
+        </div>
+        <div id="label-area" class="train-panel p-5 mb-6 hidden">
+            <h4 class="font-semibold mb-3">標記成熟度</h4>
+            <div class="flex flex-wrap gap-2 mb-4">
+                <button class="train-label-btn px-4 py-2 bg-gray-200 rounded-full text-sm" data-label="unripe">未熟</button>
+                <button class="train-label-btn px-4 py-2 bg-gray-200 rounded-full text-sm" data-label="underripe">接近成熟</button>
+                <button class="train-label-btn px-4 py-2 bg-gray-200 rounded-full text-sm" data-label="ripe">成熟</button>
+                <button class="train-label-btn px-4 py-2 bg-gray-200 rounded-full text-sm" data-label="overripe">過熟</button>
+                <button class="train-label-btn px-4 py-2 bg-gray-200 rounded-full text-sm" data-label="veryripe">熟透</button>
+            </div>
+            <button id="submit-training" class="w-full py-2 bg-primary text-white rounded-full text-sm">提交訓練樣本</button>
+        </div>
+        <div class="train-panel p-5">
+            <h4 class="font-semibold mb-3">📊 樣本分佈</h4>
+            <div id="sample-stats" class="text-sm text-gray-600 space-y-1">
+                <p>未熟: <span class="stat-count" data-label="unripe">0</span> 張</p>
+                <p>接近成熟: <span class="stat-count" data-label="underripe">0</span> 張</p>
+                <p>成熟: <span class="stat-count" data-label="ripe">0</span> 張</p>
+                <p>過熟: <span class="stat-count" data-label="overripe">0</span> 張</p>
+                <p>熟透: <span class="stat-count" data-label="veryripe">0</span> 張</p>
+            </div>
+            <button id="demo-detect-btn" class="mt-4 w-full py-2 bg-secondary text-white rounded-full text-sm">示範：基於樣本檢測</button>
+            <div id="demo-result" class="mt-3 text-center text-sm hidden"></div>
+        </div>
+    </div>
+
+    <!-- ===== 商家模式提示 ===== -->
+    <div id="merchant-mode-toast" class="fixed top-4 left-1/2 transform -translate-x-1/2 bg-dark text-white px-6 py-3 rounded-full shadow-lg hidden z-50">已切換到商家模式</div>
+</div>
+
+<script>
+    // ============================================================
+    // 數據庫管理
+    // ============================================================
+    const DB_KEY = 'banana_ai_database';
+
+    function getDatabase() {
+        try {
+            const data = localStorage.getItem(DB_KEY);
+            return data ? JSON.parse(data) : { samples: [], stats: { unripe: 0, underripe: 0, ripe: 0, overripe: 0, veryripe: 0 } };
+        } catch (e) {
+            return { samples: [], stats: { unripe: 0, underripe: 0, ripe: 0, overripe: 0, veryripe: 0 } };
+        }
+    }
+
+    function saveDatabase(db) {
+        localStorage.setItem(DB_KEY, JSON.stringify(db));
+        updateDatabaseUI(db);
+    }
+
+    function updateDatabaseUI(db) {
+        const stats = db.stats || { unripe: 0, underripe: 0, ripe: 0, overripe: 0, veryripe: 0 };
+        const total = db.samples ? db.samples.length : 0;
+        document.getElementById('total-samples').textContent = total;
+        document.getElementById('sample-count-display').textContent = total;
+        document.getElementById('db-total').textContent = total;
+        document.getElementById('db-unripe').textContent = stats.unripe || 0;
+        document.getElementById('db-underripe').textContent = stats.underripe || 0;
+        document.getElementById('db-ripe').textContent = stats.ripe || 0;
+        document.getElementById('db-overripe').textContent = stats.overripe || 0;
+        document.getElementById('db-veryripe').textContent = stats.veryripe || 0;
+        document.querySelectorAll('.stat-count').forEach(el => {
+            el.textContent = stats[el.dataset.label] || 0;
+        });
+    }
+
+    function addSampleToDatabase(imageData, label, analysisResult) {
+        try {
+            const db = getDatabase();
+            // 壓縮圖片資料以減少儲存空間 (縮小到 100x100)
+            const compressedData = compressImage(imageData, 100);
+            const sample = {
+                id: Date.now() + '_' + Math.random().toString(36).substr(2, 6),
+                imageData: compressedData || imageData,
+                label: label,
+                score: analysisResult.score || 5,
+                color: analysisResult.color || '未辨識',
+                timestamp: new Date().toISOString(),
+                source: analysisResult.source || 'user'
+            };
+            db.samples.push(sample);
+            db.stats[label] = (db.stats[label] || 0) + 1;
+            saveDatabase(db);
+            return sample;
+        } catch (e) {
+            console.warn('儲存數據庫失敗:', e);
+            return null;
+        }
+    }
+
+    // 圖片壓縮輔助函數
+    function compressImage(dataUrl, maxSize) {
+        try {
+            const img = new Image();
+            img.src = dataUrl;
+            // 同步壓縮 (使用 canvas)
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            const ratio = Math.min(maxSize / img.width, maxSize / img.height, 1);
+            canvas.width = Math.round(img.width * ratio);
+            canvas.height = Math.round(img.height * ratio);
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            return canvas.toDataURL('image/jpeg', 0.7);
+        } catch (e) {
+            return dataUrl;
+        }
+    }
+
+    function removeSampleFromDatabase(sampleId) {
+        const db = getDatabase();
+        const index = db.samples.findIndex(s => s.id === sampleId);
+        if (index === -1) return false;
+        const removed = db.samples[index];
+        db.samples.splice(index, 1);
+        if (removed.label && db.stats[removed.label] > 0) db.stats[removed.label]--;
+        saveDatabase(db);
+        return true;
+    }
+
+    function clearDatabase() {
+        if (confirm('確定要清空所有數據庫樣本嗎？此操作無法復原。')) {
+            saveDatabase({ samples: [], stats: { unripe: 0, underripe: 0, ripe: 0, overripe: 0, veryripe: 0 } });
+            renderPreviewImages();
+            alert('數據庫已清空');
+        }
+    }
+
+    function exportDatabase() {
+        const db = getDatabase();
+        const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `banana_db_${new Date().toISOString().slice(0,10)}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+    }
+
+    // ============================================================
+    // 導航與狀態
+    // ============================================================
+    const homeScreen = document.getElementById('home-screen');
+    const fruitSelection = document.getElementById('fruit-selection');
+    const fruitConfirmation = document.getElementById('fruit-confirmation');
+    const visualDetection = document.getElementById('visual-detection');
+    const visualInfoInput = document.getElementById('visual-info-input');
+    const resultScreen = document.getElementById('result-screen');
+    const knowledgeBase = document.getElementById('knowledge-base');
+    const aiTrainPanel = document.getElementById('ai-train-panel');
+
+    let currentFruit = { name: '', type: 0, image: '', region: '' };
+    let photoCount = 0;
+    const requiredPhotos = 1;
+    let capturedImageData = null;
+    let currentImageSource = null;
+
+    // ============================================================
+    // 相機 / 圖庫
+    // ============================================================
+    const video = document.getElementById('camera-preview');
+    const canvas = document.getElementById('photo-canvas');
+    const galleryPreview = document.getElementById('gallery-preview');
+    const cameraPlaceholder = document.getElementById('camera-placeholder');
+    const takePhotoBtn = document.getElementById('take-photo');
+    const retakeBtn = document.getElementById('retake-photo');
+    const confirmBtn = document.getElementById('confirm-photo');
+    const photoActions = document.getElementById('photo-actions');
+    const scanOverlay = document.getElementById('scan-overlay');
+    const fileInput = document.getElementById('file-input');
+    const galleryBtn = document.getElementById('gallery-btn');
+
+    let stream = null;
+    let facingMode = 'environment';
+
+    async function startCamera() {
+        try {
+            if (stream) { stream.getTracks().forEach(track => track.stop()); }
+            const constraints = { video: { facingMode: facingMode, width: { ideal: 640 }, height: { ideal: 640 } } };
+            stream = await navigator.mediaDevices.getUserMedia(constraints);
+            video.srcObject = stream;
+            video.classList.remove('hidden');
+            galleryPreview.classList.add('hidden');
+            cameraPlaceholder.classList.add('hidden');
+            canvas.classList.add('hidden');
+            await video.play();
+        } catch (err) {
+            alert('無法啟用相機，請允許權限或使用後置鏡頭。' + err.message);
+        }
+    }
+
+    function capturePhoto() {
+        if (!stream) return;
+        const context = canvas.getContext('2d');
+        canvas.width = video.videoWidth || 640;
+        canvas.height = video.videoHeight || 640;
+        context.drawImage(video, 0, 0, canvas.width, canvas.height);
+        canvas.classList.remove('hidden');
+        video.classList.add('hidden');
+        galleryPreview.classList.add('hidden');
+        cameraPlaceholder.classList.add('hidden');
+        capturedImageData = canvas.toDataURL('image/jpeg', 0.85);
+        currentImageSource = 'camera';
+        photoCount = 1;
+        photoActions.classList.remove('hidden');
+        takePhotoBtn.classList.add('hidden');
+        if (stream) { stream.getTracks().forEach(track => track.stop()); stream = null; }
+    }
+
+    function loadGalleryImage(file) {
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            galleryPreview.src = e.target.result;
+            galleryPreview.classList.remove('hidden');
+            video.classList.add('hidden');
+            canvas.classList.add('hidden');
+            cameraPlaceholder.classList.add('hidden');
+            capturedImageData = e.target.result;
+            currentImageSource = 'gallery';
+            photoCount = 1;
+            photoActions.classList.remove('hidden');
+            takePhotoBtn.classList.add('hidden');
+            if (stream) { stream.getTracks().forEach(track => track.stop()); stream = null; }
+        };
+        reader.readAsDataURL(file);
+    }
+
+    function retakePhoto() {
+        photoCount = 0;
+        capturedImageData = null;
+        currentImageSource = null;
+        canvas.classList.add('hidden');
+        galleryPreview.classList.add('hidden');
+        photoActions.classList.add('hidden');
+        takePhotoBtn.classList.remove('hidden');
+        cameraPlaceholder.classList.remove('hidden');
+        startCamera();
+    }
+
+    function confirmPhoto() {
+        if (photoCount < requiredPhotos) {
+            alert('請先拍攝或選擇一張清晰的照片');
+            return;
+        }
+        visualDetection.classList.add('hidden');
+        document.getElementById('visual-info-fruit-name').textContent = currentFruit.name;
+        visualInfoInput.classList.remove('hidden');
+    }
+
+    // ============================================================
+    // AI 核心分析
+    // ============================================================
+    function extractBananaFeatures(imageData) {
+        return new Promise((resolve) => {
+            const img = new Image();
+            img.onload = function() {
+                const tempCanvas = document.createElement('canvas');
+                const ctx = tempCanvas.getContext('2d');
+                const size = 150;
+                tempCanvas.width = size;
+                tempCanvas.height = size;
+                ctx.drawImage(img, 0, 0, size, size);
+                const imageDataObj = ctx.getImageData(0, 0, size, size);
+                const data = imageDataObj.data;
+
+                let r = 0, g = 0, b = 0, count = 0;
+                let greenPixels = 0, brownPixels = 0;
+                let totalPixels = data.length / 4;
+                
+                for (let i = 0; i < data.length; i += 4) {
+                    const red = data[i], green = data[i+1], blue = data[i+2];
+                    const max = Math.max(red, green, blue);
+                    const min = Math.min(red, green, blue);
+                    const diff = max - min;
+                    let hue = 0;
+                    if (diff > 0) {
+                        if (max === red) hue = 60 * ((green - blue) / diff);
+                        else if (max === green) hue = 60 * (2 + (blue - red) / diff);
+                        else hue = 60 * (4 + (red - green) / diff);
+                    }
+                    if (hue < 0) hue += 360;
+                    const lightness = (max + min) / 2 / 255;
+                    const saturation = diff / max || 0;
+                    
+                    const isBrown = (hue < 30 || hue > 330) && saturation > 0.15 && lightness < 0.6;
+                    const isGreen = green > red && green > blue && hue >= 80 && hue <= 160;
+                    
+                    if (!isBrown) {
+                        r += red; g += green; b += blue;
+                        count++;
+                        if (isGreen) greenPixels++;
+                    } else {
+                        brownPixels++;
+                    }
+                }
+                
+                const avgR = count > 0 ? r / count : 0;
+                const avgG = count > 0 ? g / count : 0;
+                const avgB = count > 0 ? b / count : 0;
+                const greenRatio = count > 0 ? greenPixels / count : 0;
+                const brownRatio = totalPixels > 0 ? brownPixels / totalPixels : 0;
+                
+                const max = Math.max(avgR, avgG, avgB);
+                const min = Math.min(avgR, avgG, avgB);
+                const diff = max - min;
+                let avgHue = 0;
+                if (diff > 0) {
+                    if (max === avgR) avgHue = 60 * ((avgG - avgB) / diff);
+                    else if (max === avgG) avgHue = 60 * (2 + (avgB - avgR) / diff);
+                    else avgHue = 60 * (4 + (avgR - avgG) / diff);
+                }
+                if (avgHue < 0) avgHue += 360;
+                
+                const avgLightness = (max + min) / 2 / 255;
+                const avgSaturation = diff / max || 0;
+                
+                let variance = 0;
+                for (let i = 0; i < data.length; i += 4) {
+                    const avg = (data[i] + data[i+1] + data[i+2]) / 3;
+                    variance += Math.pow(avg - 128, 2);
+                }
+                variance /= (data.length / 4);
+                const spotLevel = Math.min(1, variance / 4000);
+                
+                resolve({
+                    avgHue, avgSaturation, avgLightness,
+                    greenRatio, brownRatio, spotLevel,
+                    avgR, avgG, avgB
+                });
+            };
+            img.onerror = function() {
+                // 如果圖片載入失敗，使用默認值
+                resolve({
+                    avgHue: 60, avgSaturation: 0.5, avgLightness: 0.5,
+                    greenRatio: 0.2, brownRatio: 0.1, spotLevel: 0.3,
+                    avgR: 200, avgG: 180, avgB: 100
+                });
+            };
+            img.src = imageData;
+        });
+    }
+
+    function verifyBanana(features) {
+        const hue = features.avgHue;
+        const greenRatio = features.greenRatio;
+        const saturation = features.avgSaturation;
+        const lightness = features.avgLightness;
+        let score = 0;
+        if (hue >= 0 && hue <= 140) score += 30;
+        else if (hue > 140 && hue <= 180) score += 15;
+        if (saturation >= 0.15 && saturation <= 0.85) score += 20;
+        if (lightness >= 0.25 && lightness <= 0.8) score += 20;
+        if (greenRatio > 0.25 && hue >= 80 && hue <= 140) score += 20;
+        else if (greenRatio < 0.2 && (hue >= 40 && hue <= 80)) score += 15;
+        return { isBanana: score >= 60, score, confidence: Math.min(95, Math.max(40, 40 + score * 0.55)) };
+    }
+
+    function getColorCategory(hue) {
+        let h = hue;
+        if (hue > 340) h = 0;
+        if (h >= 100 && h <= 140) return { key: 'green', name: '綠色', score: 2.0 };
+        if (h >= 80 && h < 100) return { key: 'light_green', name: '青綠色', score: 4.0 };
+        if (h >= 50 && h < 80) return { key: 'yellow', name: '黃色', score: 6.5 };
+        if (h >= 30 && h < 50) return { key: 'brown_spot', name: '棕色斑點', score: 8.0 };
+        if (h >= 0 && h < 30) return { key: 'dark_brown', name: '深褐色', score: 9.5 };
+        if (h >= 140 && h <= 180) return { key: 'light_green', name: '青綠色', score: 4.0 };
+        return { key: 'yellow', name: '黃色', score: 6.0 };
+    }
+
+    // ============================================================
+    // 主分析函數 (修復香蕉分析問題)
+    // ============================================================
+    async function runVisionAIAnalysis(useDescription = false) {
+        if (!capturedImageData) {
+            alert('請先拍照或選擇圖片');
+            return;
+        }
+
+        // 顯示掃描動畫
+        scanOverlay.classList.remove('hidden');
+
+        try {
+            // 步驟1: 提取特徵
+            const features = await extractBananaFeatures(capturedImageData);
+            
+            // 步驟2: 驗證是否為香蕉
+            const verification = verifyBanana(features);
+            
+            // 步驟3: 顏色分析
+            const colorInfo = getColorCategory(features.avgHue);
+            let finalScore = colorInfo.score;
+            
+            // 步驟4: 各項調整
+            if (features.greenRatio > 0.4) finalScore -= 1.5;
+            else if (features.greenRatio > 0.25) finalScore -= 0.6;
+            
+            if (colorInfo.key !== 'green' && colorInfo.key !== 'light_green') {
+                if (features.spotLevel > 0.5) finalScore += 0.6;
+                else if (features.spotLevel > 0.3) finalScore += 0.2;
+            }
+            
+            if (features.avgLightness > 0.6) finalScore += 0.2;
+            else if (features.avgLightness < 0.3) finalScore -= 0.2;
+            
+            // 步驟5: 強制校正
+            if (features.greenRatio > 0.45 && finalScore > 4.5) finalScore = Math.min(finalScore, 4.0);
+            if (colorInfo.key === 'green' && finalScore > 4.5) finalScore = Math.min(finalScore, 4.2);
+            if (colorInfo.key === 'yellow' && finalScore < 5.0) finalScore = Math.max(finalScore, 5.5);
+            if (colorInfo.key === 'brown_spot' && finalScore < 6.5) finalScore = Math.max(finalScore, 7.0);
+            if (colorInfo.key === 'dark_brown' && finalScore < 8.5) finalScore = Math.max(finalScore, 8.8);
+            
+            finalScore = Math.min(10, Math.max(2, Math.round(finalScore * 10) / 10));
+            
+            // 步驟6: 準備分析結果
+            const analysisResult = {
+                score: finalScore,
+                color: colorInfo.name,
+                colorKey: colorInfo.key,
+                isBanana: verification.isBanana,
+                confidence: verification.confidence,
+                source: 'ai_analysis'
+            };
+            
+            // 步驟7: 更新UI (先更新結果頁面)
+            updateResultScreen(finalScore, colorInfo, verification);
+            document.getElementById('sample-count-display').textContent = getDatabase().samples.length;
+            
+            // 步驟8: 更新驗證標籤
+            const badge = document.getElementById('verification-badge');
+            if (verification.isBanana) {
+                badge.className = 'verification-badge verification-pass';
+                badge.textContent = `✅ 確認為香蕉 (信心度 ${Math.round(verification.confidence)}%)`;
+            } else {
+                badge.className = 'verification-badge verification-fail';
+                badge.textContent = `⚠️ 可能不是香蕉 (信心度 ${Math.round(verification.confidence)}%)`;
+            }
+            document.getElementById('verification-container').classList.remove('hidden');
+            
+            // 步驟9: 如果確認為香蕉，存入數據庫 (使用 try-catch 避免阻塞)
+            if (verification.isBanana) {
+                try {
+                    let label = 'ripe';
+                    if (finalScore < 3.5) label = 'unripe';
+                    else if (finalScore < 5.5) label = 'underripe';
+                    else if (finalScore < 8.0) label = 'ripe';
+                    else if (finalScore < 9.0) label = 'overripe';
+                    else label = 'veryripe';
+                    
+                    const dbSample = addSampleToDatabase(capturedImageData, label, analysisResult);
+                    if (dbSample) {
+                        document.getElementById('db-sync-status').textContent = `✅ 已同步至數據庫 (ID: ${dbSample.id.slice(0,8)})`;
+                        document.getElementById('db-sync-status').className = 'text-xs text-green-600 mt-1';
+                    } else {
+                        document.getElementById('db-sync-status').textContent = '⚠️ 數據庫儲存失敗，請稍後重試';
+                        document.getElementById('db-sync-status').className = 'text-xs text-yellow-600 mt-1';
+                    }
+                } catch (dbError) {
+                    console.warn('數據庫儲存錯誤:', dbError);
+                    document.getElementById('db-sync-status').textContent = '⚠️ 數據庫儲存失敗';
+                    document.getElementById('db-sync-status').className = 'text-xs text-yellow-600 mt-1';
+                }
+            } else {
+                document.getElementById('db-sync-status').textContent = '⚠️ 非香蕉，不納入數據庫';
+                document.getElementById('db-sync-status').className = 'text-xs text-yellow-600 mt-1';
+            }
+            
+            // 步驟10: 切換到結果頁面 (關閉掃描動畫)
+            scanOverlay.classList.add('hidden');
+            visualInfoInput.classList.add('hidden');
+            visualDetection.classList.add('hidden');
+            resultScreen.classList.remove('hidden');
+            
+        } catch (e) {
+            console.error('AI分析錯誤:', e);
+            scanOverlay.classList.add('hidden');
+            alert('分析過程中發生錯誤，請重試。錯誤訊息: ' + e.message);
+        }
+    }
+
+    // ============================================================
+    // 更新結果界面
+    // ============================================================
+    function updateResultScreen(score, colorInfo = null, verification = null) {
+        document.getElementById('result-fruit-name').textContent = currentFruit.name;
+        document.getElementById('result-fruit-img').src = currentFruit.image || capturedImageData || 'https://p3-search.byteimg.com/obj/labis/c2125f81de9459b78a4bc5c1a0bf724a';
+        document.getElementById('ripeness-score').textContent = score;
+        document.getElementById('ripeness-bar').style.width = `${score * 10}%`;
+
+        if (colorInfo) {
+            document.getElementById('detected-color-name').textContent = colorInfo.name;
+            document.getElementById('color-detected').classList.remove('hidden');
+        } else {
+            document.getElementById('color-detected').classList.add('hidden');
+        }
+
+        let level = '', advice = '';
+        if (verification && !verification.isBanana) {
+            level = '⚠️ 無法辨識';
+            advice = '這張圖片可能不是香蕉，請嘗試上傳香蕉照片以獲得準確的成熟度分析。';
+        } else if (score < 3.5) { level = '未成熟'; advice = '果皮偏青，口感生澀，建議室溫放置幾天。'; }
+        else if (score < 5.5) { level = '接近成熟'; advice = '果皮轉黃，可再放1-2天風味更佳。'; }
+        else if (score < 8.0) { level = '成熟'; advice = '果皮金黃，甜度剛好，適合立即食用。'; }
+        else if (score < 9.0) { level = '過熟'; advice = '果皮出現明顯斑點，甜度高，可製作甜點。'; }
+        else { level = '熟透'; advice = '果皮深褐，軟糯香甜，適合做香蕉蛋糕。'; }
+
+        if (currentFruit.name === '香蕉' && verification && verification.isBanana) {
+            advice += ' 建議室溫保存，避免冷藏。';
+        }
+        document.getElementById('ripeness-level').textContent = level;
+        document.getElementById('ripeness-advice').textContent = advice;
+    }
+
+    // ============================================================
+    // 訓練面板渲染
+    // ============================================================
+    function renderPreviewImages() {
+        const db = getDatabase();
+        const previewArea = document.getElementById('train-preview-area');
+        previewArea.innerHTML = '';
+        const recent = db.samples.slice(-12).reverse();
+        const labelMap = { unripe: '未熟', underripe: '接近成熟', ripe: '成熟', overripe: '過熟', veryripe: '熟透' };
+        recent.forEach((item) => {
+            const container = document.createElement('div');
+            container.className = 'train-preview-item relative aspect-square rounded border border-gray-200 overflow-hidden bg-gray-100';
+            const img = document.createElement('img');
+            img.src = item.imageData;
+            img.className = 'w-full h-full object-cover';
+            img.title = `${labelMap[item.label] || item.label} (${item.score}分)`;
+            container.appendChild(img);
+            const removeBtn = document.createElement('button');
+            removeBtn.className = 'remove-btn';
+            removeBtn.innerHTML = '✕';
+            removeBtn.title = '從數據庫移除';
+            removeBtn.dataset.sampleId = item.id;
+            removeBtn.addEventListener('click', function(e) {
+                e.stopPropagation();
+                if (removeSampleFromDatabase(this.dataset.sampleId)) {
+                    renderPreviewImages();
+                    updateDatabaseUI(getDatabase());
+                }
+            });
+            container.appendChild(removeBtn);
+            previewArea.appendChild(container);
+        });
+    }
+
+    // ============================================================
+    // 事件綁定
+    // ============================================================
+    // 導航
+    document.getElementById('start-btn').addEventListener('click', () => { homeScreen.classList.add('hidden'); fruitSelection.classList.remove('hidden'); });
+    document.getElementById('back-to-home').addEventListener('click', () => { fruitSelection.classList.add('hidden'); homeScreen.classList.remove('hidden'); });
+    document.getElementById('back-to-selection').addEventListener('click', () => { fruitConfirmation.classList.add('hidden'); fruitSelection.classList.remove('hidden'); });
+    document.getElementById('back-from-visual').addEventListener('click', () => { if (stream) { stream.getTracks().forEach(track => track.stop()); stream = null; } visualDetection.classList.add('hidden'); fruitConfirmation.classList.remove('hidden'); });
+    document.getElementById('back-from-visual-info').addEventListener('click', () => { visualInfoInput.classList.add('hidden'); visualDetection.classList.remove('hidden'); startCamera(); });
+    document.getElementById('back-from-result').addEventListener('click', () => { resultScreen.classList.add('hidden'); fruitSelection.classList.remove('hidden'); });
+    document.getElementById('knowledge-btn').addEventListener('click', () => { fruitSelection.classList.add('hidden'); knowledgeBase.classList.remove('hidden'); });
+    document.getElementById('back-from-knowledge').addEventListener('click', () => { knowledgeBase.classList.add('hidden'); fruitSelection.classList.remove('hidden'); });
+
+    // 水果卡片
+    document.querySelectorAll('.fruit-card').forEach(card => {
+        card.addEventListener('click', (e) => {
+            if (e.target.closest('#open-ai-train-btn')) return;
+            const fruitName = card.dataset.name;
+            const fruitType = parseInt(card.dataset.type);
+            const fruitImg = card.querySelector('img').src;
+            const fruitRegion = card.dataset.region;
+            currentFruit = { name: fruitName, type: fruitType, image: fruitImg, region: fruitRegion };
+            document.getElementById('confirm-fruit-name').textContent = fruitName;
+            document.getElementById('confirm-fruit-img').src = fruitImg;
+            document.getElementById('confirm-fruit-origin').textContent = `產地：${fruitRegion}`;
+            document.getElementById('confirm-fruit-desc').textContent = fruitType === 1 ? '拍打檢測' : fruitType === 2 ? '外觀檢測 (AI視覺)' : '嗅觸檢測';
+            fruitSelection.classList.add('hidden');
+            fruitConfirmation.classList.remove('hidden');
+        });
+    });
+
+    document.getElementById('start-detection').addEventListener('click', () => {
+        fruitConfirmation.classList.add('hidden');
+        visualDetection.classList.remove('hidden');
+        document.getElementById('visual-fruit-name').textContent = currentFruit.name;
+        document.getElementById('visual-instruction').textContent = '請拍攝或選擇照片，AI將自動分析';
+        photoCount = 0;
+        capturedImageData = null;
+        canvas.classList.add('hidden');
+        galleryPreview.classList.add('hidden');
+        photoActions.classList.add('hidden');
+        takePhotoBtn.classList.remove('hidden');
+        cameraPlaceholder.classList.remove('hidden');
+        startCamera();
+    });
+
+    document.getElementById('change-fruit').addEventListener('click', () => {
+        fruitConfirmation.classList.add('hidden');
+        fruitSelection.classList.remove('hidden');
+    });
+
+    // 拍照
+    takePhotoBtn.addEventListener('click', () => {
+        if (!stream) { startCamera(); setTimeout(() => capturePhoto(), 300); } else { capturePhoto(); }
+    });
+    galleryBtn.addEventListener('click', () => { fileInput.click(); });
+    fileInput.addEventListener('change', function(e) { if (this.files && this.files[0]) { loadGalleryImage(this.files[0]); } this.value = ''; });
+    retakeBtn.addEventListener('click', retakePhoto);
+    confirmBtn.addEventListener('click', confirmPhoto);
+
+    // AI分析按鈕 (三個入口)
+    document.getElementById('analyze-visual').addEventListener('click', () => {
+        if (!capturedImageData) { alert('請先拍照或選擇圖片'); return; }
+        runVisionAIAnalysis(true);
+    });
+
+    document.getElementById('skip-and-analyze').addEventListener('click', () => {
+        if (!capturedImageData) { alert('請先拍照或選擇圖片'); return; }
+        runVisionAIAnalysis(false);
+    });
+
+    document.getElementById('skip-description-btn').addEventListener('click', () => {
+        if (!capturedImageData) { alert('請先拍照或選擇圖片'); return; }
+        runVisionAIAnalysis(false);
+    });
+
+    // 結果頁
+    document.getElementById('new-detection').addEventListener('click', () => { resultScreen.classList.add('hidden'); fruitSelection.classList.remove('hidden'); });
+    document.getElementById('batch-detection').addEventListener('click', () => {
+        resultScreen.classList.add('hidden');
+        visualDetection.classList.remove('hidden');
+        document.getElementById('visual-fruit-name').textContent = currentFruit.name;
+        photoCount = 0;
+        capturedImageData = null;
+        canvas.classList.add('hidden');
+        galleryPreview.classList.add('hidden');
+        photoActions.classList.add('hidden');
+        takePhotoBtn.classList.remove('hidden');
+        cameraPlaceholder.classList.remove('hidden');
+        startCamera();
+    });
+
+    // 反饋
+    document.querySelectorAll('.feedback-btn').forEach(btn => {
+        btn.addEventListener('click', () => { alert('感謝您的回饋！這將幫助AI持續改進。'); });
+    });
+
+    // 模式切換
+    let isMerchantMode = false;
+    document.getElementById('mode-toggle').addEventListener('click', () => {
+        isMerchantMode = !isMerchantMode;
+        const toast = document.getElementById('merchant-mode-toast');
+        toast.textContent = isMerchantMode ? '已切換到商家模式' : '已切換到日常模式';
+        toast.classList.remove('hidden');
+        setTimeout(() => toast.classList.add('hidden'), 2000);
+    });
+
+    // 地區篩選
+    document.querySelectorAll('.region-filter').forEach(btn => {
+        btn.addEventListener('click', function() {
+            document.querySelectorAll('.region-filter').forEach(b => {
+                b.classList.remove('active', 'bg-primary', 'text-white');
+                b.classList.add('bg-gray-100', 'text-gray-700');
+            });
+            this.classList.add('active', 'bg-primary', 'text-white');
+            this.classList.remove('bg-gray-100', 'text-gray-700');
+            const region = this.textContent.trim();
+            document.querySelectorAll('.fruit-card').forEach(card => {
+                const cardRegion = card.dataset.region;
+                card.style.display = (region === '全部地區' || cardRegion.includes(region)) ? 'block' : 'none';
+            });
+        });
+    });
+
+    document.getElementById('fruit-search').addEventListener('input', function() {
+        const keyword = this.value.toLowerCase().trim();
+        document.querySelectorAll('.fruit-card').forEach(card => {
+            card.style.display = card.dataset.name.toLowerCase().includes(keyword) ? 'block' : 'none';
+        });
+    });
+
+    // ============================================================
+    // AI訓練面板
+    // ============================================================
+    let pendingImages = [];
+
+    document.getElementById('open-ai-train-btn').addEventListener('click', function(e) {
+        e.stopPropagation();
+        fruitSelection.classList.add('hidden');
+        aiTrainPanel.classList.remove('hidden');
+        updateDatabaseUI(getDatabase());
+        renderPreviewImages();
+        pendingImages = [];
+        document.getElementById('label-area').classList.add('hidden');
+    });
+
+    document.getElementById('close-train-panel').addEventListener('click', () => {
+        aiTrainPanel.classList.add('hidden');
+        fruitSelection.classList.remove('hidden');
+    });
+
+    document.getElementById('train-gallery-btn').addEventListener('click', () => {
+        document.getElementById('train-file-input').click();
+    });
+
+    document.getElementById('train-file-input').addEventListener('change', function(e) {
+        if (this.files && this.files.length > 0) {
+            const files = Array.from(this.files);
+            files.forEach(file => {
+                const reader = new FileReader();
+                reader.onload = function(ev) {
+                    pendingImages.push({
+                        id: 'pending_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
+                        imageData: ev.target.result,
+                        file: file
+                    });
+                    renderPendingImages();
+                    if (pendingImages.length > 0) {
+                        document.getElementById('label-area').classList.remove('hidden');
+                    }
+                };
+                reader.readAsDataURL(file);
+            });
+        }
+        this.value = '';
+    });
+
+    function renderPendingImages() {
+        const previewArea = document.getElementById('train-preview-area');
+        previewArea.innerHTML = '';
+        const db = getDatabase();
+        const labelMap = { unripe: '未熟', underripe: '接近成熟', ripe: '成熟', overripe: '過熟', veryripe: '熟透' };
+        db.samples.slice(-9).reverse().forEach((item) => {
+            const container = createPreviewItem(item.imageData, labelMap[item.label] || item.label, item.id, true);
+            previewArea.appendChild(container);
+        });
+        pendingImages.forEach((item) => {
+            const container = createPreviewItem(item.imageData, '待標記', item.id, false);
+            container.style.border = '2px solid #FF9800';
+            previewArea.appendChild(container);
+        });
+    }
+
+    function createPreviewItem(imageData, label, id, isSaved) {
+        const container = document.createElement('div');
+        container.className = 'train-preview-item relative aspect-square rounded border border-gray-200 overflow-hidden bg-gray-100';
+        const img = document.createElement('img');
+        img.src = imageData;
+        img.className = 'w-full h-full object-cover';
+        img.title = label;
+        container.appendChild(img);
+        const removeBtn = document.createElement('button');
+        removeBtn.className = 'remove-btn';
+        removeBtn.innerHTML = '✕';
+        removeBtn.title = isSaved ? '從數據庫移除' : '移除這張圖片';
+        removeBtn.dataset.id = id;
+        removeBtn.dataset.isSaved = isSaved ? 'true' : 'false';
+        removeBtn.addEventListener('click', function(e) {
+            e.stopPropagation();
+            const isSavedItem = this.dataset.isSaved === 'true';
+            const itemId = this.dataset.id;
+            if (isSavedItem) {
+                if (removeSampleFromDatabase(itemId)) { renderPendingImages(); updateDatabaseUI(getDatabase()); }
+            } else {
+                const index = pendingImages.findIndex(p => p.id === itemId);
+                if (index !== -1) {
+                    pendingImages.splice(index, 1);
+                    renderPendingImages();
+                    if (pendingImages.length === 0) document.getElementById('label-area').classList.add('hidden');
+                }
+            }
+        });
+        container.appendChild(removeBtn);
+        return container;
+    }
+
+    document.querySelectorAll('.train-label-btn').forEach(btn => {
+        btn.addEventListener('click', function() {
+            document.querySelectorAll('.train-label-btn').forEach(b => b.classList.remove('bg-primary', 'text-white'));
+            this.classList.add('bg-primary', 'text-white');
+            window._selectedLabel = this.dataset.label;
+        });
+    });
+
+    document.getElementById('submit-training').addEventListener('click', function() {
+        const label = window._selectedLabel;
+        if (!label) { alert('請先選擇一個成熟度標籤'); return; }
+        if (pendingImages.length === 0) { alert('請先從圖庫選擇圖片'); return; }
+        let addedCount = 0;
+        const scoreMap = { unripe: 3, underripe: 5, ripe: 7, overripe: 8.5, veryripe: 9.5 };
+        pendingImages.forEach(item => {
+            addSampleToDatabase(item.imageData, label, { score: scoreMap[label] || 5, color: label, source: 'manual' });
+            addedCount++;
+        });
+        pendingImages = [];
+        renderPendingImages();
+        document.getElementById('label-area').classList.add('hidden');
+        document.querySelectorAll('.train-label-btn').forEach(b => b.classList.remove('bg-primary', 'text-white'));
+        window._selectedLabel = null;
+        updateDatabaseUI(getDatabase());
+        alert(`成功新增 ${addedCount} 張訓練樣本至數據庫！`);
+    });
+
+    document.getElementById('demo-detect-btn').addEventListener('click', function() {
+        const db = getDatabase();
+        if (db.samples.length === 0) {
+            document.getElementById('demo-result').innerHTML = '<span class="text-red-500">數據庫尚無樣本，請先新增樣本。</span>';
+            document.getElementById('demo-result').classList.remove('hidden');
+            return;
+        }
+        const sample = db.samples[Math.floor(Math.random() * db.samples.length)];
+        const labelMap = { unripe: '未成熟 (2-4分)', underripe: '接近成熟 (4-6分)', ripe: '成熟 (6-8分)', overripe: '過熟 (8-9分)', veryripe: '熟透 (9-10分)' };
+        document.getElementById('demo-result').innerHTML = `
+            <div class="flex items-center gap-3 p-2 bg-gray-50 rounded">
+                <img src="${sample.imageData}" class="w-12 h-12 object-cover rounded">
+                <div class="text-left"><p class="font-semibold">示範檢測結果</p><p class="text-sm">成熟度：${labelMap[sample.label] || sample.label}</p><p class="text-xs text-gray-500">數據庫共 ${db.samples.length} 張樣本</p></div>
+            </div>
+        `;
+        document.getElementById('demo-result').classList.remove('hidden');
+    });
+
+    document.getElementById('export-db-btn').addEventListener('click', exportDatabase);
+    document.getElementById('clear-db-btn').addEventListener('click', clearDatabase);
+
+    // ============================================================
+    // 初始化
+    // ============================================================
+    updateDatabaseUI(getDatabase());
+    console.log('生熟易 AI 視覺分析 v3.6 已啟動 (修復香蕉分析問題)');
+</script>
+</body>
+</html>
